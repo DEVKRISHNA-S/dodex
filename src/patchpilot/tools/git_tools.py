@@ -1,4 +1,3 @@
-
 import subprocess
 from pathlib import Path
 
@@ -15,7 +14,10 @@ class GitTools:
         if default_timeout <= 0:
             raise ValueError("Default timeout must be greater than zero")
 
-        self._run_git(["rev-parse", "--is-inside-work-tree"])
+        git_directory = self.workspace_root / ".git"
+
+        if not git_directory.exists():
+            raise RuntimeError("Workspace root is not a Git repository root")
 
     def _run_git(self, arguments):
         command = ["git", *arguments]
@@ -32,59 +34,52 @@ class GitTools:
                 shell=False,
                 check=False,
             )
-
         except subprocess.TimeoutExpired:
-            raise TimeoutError("Git command exceeded the time limit")
+            return {
+                "return_code": -1,
+                "stdout": "",
+                "stderr": "Git command timed out",
+                "timed_out": True,
+            }
 
-        if result.returncode != 0:
-            raise RuntimeError(
-                result.stderr.strip() or "Git command failed"
-            )
-
-        return result.stdout.strip()
+        return {
+            "return_code": result.returncode,
+            "stdout": result.stdout,
+            "stderr": result.stderr,
+            "timed_out": False,
+        }
 
     def status(self):
-        return self._run_git([
-            "status",
-            "--short",
-            "--branch"
-        ])
+        result = self._run_git(["status", "--short", "--branch"])
+        return result["stdout"]
 
     def diff(self, staged=False):
         arguments = ["diff"]
 
         if staged:
-            arguments.append("--cached")
+            arguments.append("--staged")
 
-        return self._run_git(arguments)
+        result = self._run_git(arguments)
+        return result["stdout"]
 
-    def log(self, limit=5):
-        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
-            raise ValueError("Limit must be a positive integer")
+    def log(self, limit=10):
+        if not isinstance(limit, int) or limit <= 0:
+            raise ValueError("limit must be a positive integer")
 
-        return self._run_git([
-            "log",
-            f"-{limit}",
-            "--oneline",
-        ])
+        arguments = ["log", f"-{limit}", "--pretty=format:%H|%an|%ad|%s", "--date=iso"]
+        result = self._run_git(arguments)
+        return result["stdout"]
 
     def current_branch(self):
-        return self._run_git([
-            "branch",
-            "--show-current"
-        ])
+        result = self._run_git(["branch", "--show-current"])
+        return result["stdout"].strip()
 
     def show_commit(self, commit_hash):
-        if not isinstance(commit_hash, str) or not commit_hash.strip():
-            raise ValueError("Commit hash cannot be empty")
+        if not commit_hash or not commit_hash.strip():
+            raise ValueError("commit_hash must not be empty")
 
-        if commit_hash.startswith("-"):
-            raise ValueError("Invalid commit identifier")
+        if commit_hash.strip().startswith("-"):
+            raise ValueError("commit_hash must not look like a command option")
 
-        return self._run_git([
-            "show",
-            "--no-ext-diff",
-            "--format=fuller",
-            "--stat",
-            commit_hash,
-        ])
+        result = self._run_git(["show", commit_hash])
+        return result["stdout"]

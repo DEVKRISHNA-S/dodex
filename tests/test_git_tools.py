@@ -61,9 +61,13 @@ def git_repo(tmp_path):
 def test_git_status(git_repo):
     tools = GitTools(git_repo)
 
+    file = git_repo / "main.py"
+    file.write_text("print('modified')", encoding="utf-8")
+
     status = tools.status()
 
     assert "main.py" in status
+    assert "M" in status
 
 
 def test_git_diff(git_repo):
