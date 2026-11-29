@@ -147,7 +147,7 @@ class RepairLoop:
         response = self.llm_client.complete(messages=messages, tools=None)
         repair_data = self._parse_repair_response(response.get("content"))
 
-        self.file_editor.write_file(repair_data["file_path"], repair_data["new_content"])
+        self.file_editor.write_file(repair_data["file_path"], repair_data["new_content"],overwrite = True)
         return repair_data
 
     def run(self, task_state: TaskState | None = None) -> RepairOutcome:
