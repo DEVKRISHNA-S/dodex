@@ -12,6 +12,8 @@ dependencies = [
     "pydantic>=2.14.4",
     "pytest>=9.2.0",
     "python-dotenv>=1.2.4",
+    "tree-sitter>=0.27.0",
+    "tree-sitter-python>=0.25.0",
 ]
 
 [project.scripts]
