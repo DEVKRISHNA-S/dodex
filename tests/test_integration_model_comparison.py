@@ -11,6 +11,7 @@ from patchpilot.testing.repair_loop import RepairLoop
 from patchpilot.evaluation.benchmark import default_benchmark_tasks
 from patchpilot.evaluation.metric import BenchmarkRunner
 from patchpilot.evaluation.model_comparison import ModelComparison
+from patchpilot.evaluation.experiment_tracking import ExperimentTracker
 
 
 @pytest.mark.integration
@@ -52,6 +53,13 @@ def test_real_model_comparison(tmp_path):
 
     model_names = ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"]
     results = comparison.run(model_names, tasks)
+    tracker = ExperimentTracker(tmp_path / "experiments")
+    for result in results:
+        tracker.record(
+            label=result.model_name,
+            summary=result.summary,
+            model_name=result.model_name,
+        )
 
     table = comparison.to_comparison_table(results)
 
