@@ -7,17 +7,17 @@ load_dotenv(override=True)
 
 
 class LLMClient:
-    def __init__(self):
+    def __init__(self, model: str | None = None):
         api_key = os.getenv("GROQ_API_KEY")
-        model = os.getenv("GROQ_MODEL")
+        resolved_model = model or os.getenv("GROQ_MODEL")
 
         if not api_key:
             raise ValueError("GROQ_API_KEY is missing from .env")
 
-        if not model:
-            raise ValueError("GROQ_MODEL is missing from .env")
+        if not resolved_model:
+            raise ValueError("GROQ_MODEL is missing from .env, and no model override was given")
 
-        self.model = model
+        self.model = resolved_model 
 
         self.client = OpenAI(
             api_key=api_key,
