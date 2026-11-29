@@ -25,5 +25,6 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 markers = [
-    "integration: tests that hit real external APIs (requires API key, costs tokens)"
+    "integration: tests that hit real external APIs (requires API key, costs tokens)",
+    "docker: tests that require Docker to be running",
 ]

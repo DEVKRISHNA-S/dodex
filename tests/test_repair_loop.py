@@ -4,7 +4,7 @@ import pytest
 
 from patchpilot.testing.repair_loop import RepairLoop, RepairLoopError
 from patchpilot.testing.test_runner import RunResult, CaseResult
-
+from patchpilot.security.approval import ApprovalGate, AutoDenyBackend, ApprovalDenied as ApprovalDeniedForLoop
 
 class FakeTestRunner:
     """Returns a scripted sequence of RunResults, one per call to run()."""
@@ -205,3 +205,26 @@ def test_invalid_max_attempts_rejected():
             file_editor=FakeFileEditor(),
             max_attempts=0,
         )
+        
+def test_repair_loop_respects_approval_denial():
+    repair_response = json.dumps({
+        "file_path": "src/sample.py",
+        "new_content": "def foo():\n    return 2\n",
+        "explanation": "Fixed return value",
+    })
+    runner = FakeTestRunner([make_failing_result()])
+    gate = ApprovalGate(AutoDenyBackend())
+
+    loop = RepairLoop(
+        llm_client=FakeLLMClient([repair_response]),
+        test_runner=runner,
+        file_reader=FakeFileReader({"src/sample.py": "def foo():\n    return 1\n"}),
+        file_editor=FakeFileEditor(),
+        max_attempts=3,
+        approval_gate=gate,
+    )
+
+    outcome = loop.run()
+
+    assert outcome.success is False
+    assert "repair_generation_failed" in outcome.stop_reason

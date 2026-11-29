@@ -4,7 +4,7 @@ from patchpilot.testing.test_runner import PytestRunner, RunResult
 from patchpilot.testing.error_parser import ErrorParser
 from patchpilot.testing.failure_analysis import FailureAnalyzer, FailureAnalysis
 from patchpilot.planning.task_state import TaskState
-
+from patchpilot.security.approval import ApprovalDenied
 
 REPAIR_SYSTEM_PROMPT = """You are a code repair assistant. You will be shown:
 1. The contents of a source file
@@ -84,6 +84,7 @@ class RepairLoop:
         file_editor,
         max_attempts: int = 3,
         test_target: str | None = None,
+        approval_gate=None,
     ):
         self.llm_client = llm_client
         self.test_runner = test_runner
@@ -91,6 +92,7 @@ class RepairLoop:
         self.file_editor = file_editor
         self.max_attempts = max_attempts
         self.test_target = test_target
+        self.approval_gate = approval_gate
 
         self.error_parser = ErrorParser()
         self.failure_analyzer = FailureAnalyzer()
@@ -135,7 +137,6 @@ class RepairLoop:
         return data
 
     def _attempt_repair(self, analysis: FailureAnalysis) -> dict:
-        """Reads the target file, asks the LLM for a fix, applies it. Returns the parsed response."""
         if not analysis.likely_location:
             raise RepairLoopError(
                 f"No file location available for failure {analysis.node_id}; cannot target a repair"
@@ -143,11 +144,27 @@ class RepairLoop:
 
         file_path = analysis.likely_location.rsplit(":", 1)[0]
         file_content = self.file_reader.read_file(file_path)
+
         messages = self._build_repair_messages(analysis, file_content)
         response = self.llm_client.complete(messages=messages, tools=None)
         repair_data = self._parse_repair_response(response.get("content"))
 
-        self.file_editor.write_file(repair_data["file_path"], repair_data["new_content"],overwrite = True)
+        if self.approval_gate is not None:
+            from patchpilot.security.approval import ApprovalRequest
+
+            request = ApprovalRequest(
+                action_type="file_write",
+                description=f"Apply repair to {repair_data['file_path']}: {repair_data.get('explanation', '')}",
+                details={
+                    "file_path": repair_data["file_path"],
+                    "new_content_preview": repair_data["new_content"][:200],
+                },
+            )
+            self.approval_gate.require(request)  # raises ApprovalDenied if rejected
+
+        self.file_editor.write_file(
+            repair_data["file_path"], repair_data["new_content"], overwrite=True
+        )
         return repair_data
 
     def run(self, task_state: TaskState | None = None) -> RepairOutcome:
@@ -199,7 +216,7 @@ class RepairLoop:
                 repair_data = self._attempt_repair(primary_analysis)
                 explanation = repair_data.get("explanation", "")
                 target_file = repair_data["file_path"]
-            except RepairLoopError as exc:
+            except (RepairLoopError, ApprovalDenied) as exc:
                 if task_state:
                     task_state.record_action(
                         task_state.current_step_index,

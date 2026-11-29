@@ -2,6 +2,7 @@ import subprocess
 from pathlib import Path
 
 from patchpilot.security.workspace import WorkspaceGuard
+from patchpilot.security.command_policy import CommandPolicy
 
 
 class Terminal:
@@ -22,6 +23,7 @@ class Terminal:
     def __init__(self, workspace_root, default_timeout=30):
         self.workspace_root = Path(workspace_root).resolve()
         self.default_timeout = default_timeout
+        self._command_policy = CommandPolicy()
 
         if not self.workspace_root.is_dir():
             raise ValueError("Workspace root must be an existing directory")
@@ -71,6 +73,7 @@ class Terminal:
 
         if not self._is_allowed(command):
             raise PermissionError("This command is not allowed")
+        self._command_policy.validate(command)
 
         working_directory = self._resolve_directory(directory)
 
