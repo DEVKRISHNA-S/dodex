@@ -1,6 +1,7 @@
-
 import subprocess
 from pathlib import Path
+
+from patchpilot.security.workspace import WorkspaceGuard
 
 
 class Terminal:
@@ -28,13 +29,10 @@ class Terminal:
         if default_timeout <= 0:
             raise ValueError("Default timeout must be greater than zero")
 
-    def _resolve_directory(self, directory):
-        target = (self.workspace_root / directory).resolve()
+        self._guard = WorkspaceGuard(self.workspace_root)
 
-        if not target.is_relative_to(self.workspace_root):
-            raise PermissionError(
-                "Access outside workspace is not allowed"
-            )
+    def _resolve_directory(self, directory):
+        target = self._guard.resolve(directory)
 
         if not target.is_dir():
             raise NotADirectoryError(directory)

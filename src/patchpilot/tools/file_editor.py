@@ -1,5 +1,6 @@
-
 from pathlib import Path
+
+from patchpilot.security.workspace import WorkspaceGuard
 
 
 class FileEditor:
@@ -10,13 +11,10 @@ class FileEditor:
         if not self.workspace_root.is_dir():
             raise ValueError("Workspace root must be an existing directory")
 
+        self._guard = WorkspaceGuard(self.workspace_root)
+
     def _resolve_path(self, relative_path):
-        target = (self.workspace_root / relative_path).resolve()
-
-        if not target.is_relative_to(self.workspace_root):
-            raise PermissionError("Access outside workspace is not allowed")
-
-        return target
+        return self._guard.resolve(relative_path)
 
     def create_file(self, file_path, content=""):
         target = self._resolve_path(file_path)

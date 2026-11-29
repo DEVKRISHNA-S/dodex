@@ -32,7 +32,7 @@ class FakeFileEditor:
     def __init__(self):
         self.writes = []
 
-    def write_file(self, path, content):
+    def write_file(self, path, content,overwrite = False):
         self.writes.append((path, content))
 
 
