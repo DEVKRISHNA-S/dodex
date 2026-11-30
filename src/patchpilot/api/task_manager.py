@@ -49,6 +49,7 @@ class TaskRecord:
                 "status": self.status,
                 "result": self.result,
                 "error": self.error,
+                "description": self.description,
             }
 
 

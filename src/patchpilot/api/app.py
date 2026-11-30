@@ -2,12 +2,21 @@ from fastapi import FastAPI, HTTPException
 
 from patchpilot.api.models import TaskSubmitRequest, TaskSubmitResponse, TaskStatusResponse
 from patchpilot.api.task_manager import TaskManager
+from pathlib import Path
 
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 app = FastAPI(title="PatchPilot API", version="0.1.0")
 task_manager = TaskManager()
 
+STATIC_DIR = Path(__file__).parent / "static"
 
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+@app.get("/")
+def dashboard():
+    return FileResponse(STATIC_DIR / "dashboard.html")
 @app.get("/health")
 def health_check():
     return {"status": "ok"}

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PatchPilot Dashboard</title>
+<style>
+  body { font-family: -apple-system, Segoe UI, sans-serif; margin: 2rem; background: #0f1117; color: #e6e6e6; }
+  h1 { font-size: 1.4rem; }
+  table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+  th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid #333; }
+  th { color: #999; font-weight: 500; font-size: 0.85rem; text-transform: uppercase; }
+  tr:hover { background: #1a1d26; cursor: pointer; }
+  .status { padding: 2px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: 600; }
+  .status-queued { background: #3a3a3a; color: #ccc; }
+  .status-running { background: #3a3400; color: #ffd84d; }
+  .status-completed { background: #0f3d1f; color: #4ade80; }
+  .status-failed { background: #3d0f0f; color: #f87171; }
+  #detail { margin-top: 2rem; padding: 1rem; background: #161922; border-radius: 8px; display: none; }
+  #detail pre { background: #0b0d12; padding: 1rem; border-radius: 6px; overflow-x: auto; font-size: 0.85rem; }
+  .refresh-note { color: #777; font-size: 0.8rem; margin-top: 0.5rem; }
+</style>
+</head>
+<body>
+  <h1>🤖 PatchPilot Dashboard</h1>
+  <p class="refresh-note">Auto-refreshing every 3 seconds. Click a task to see details.</p>
+
+  <table>
+    <thead>
+      <tr><th>Task ID</th><th>Description</th><th>Status</th></tr>
+    </thead>
+    <tbody id="task-rows"></tbody>
+  </table>
+
+  <div id="detail"></div>
+
+  <script>
+    async function fetchTasks() {
+      const res = await fetch('/tasks');
+      const tasks = await res.json();
+      renderTable(tasks);
+    }
+
+    function renderTable(tasks) {
+      const rows = document.getElementById('task-rows');
+      rows.innerHTML = '';
+
+      tasks.forEach(task => {
+        const tr = document.createElement('tr');
+        tr.onclick = () => showDetail(task.task_id);
+        tr.innerHTML = `
+          <td>${task.task_id.slice(0, 8)}...</td>
+          <td>${task.description || '(no description shown in list view)'}</td>
+          <td><span class="status status-${task.status}">${task.status}</span></td>
+        `;
+        rows.appendChild(tr);
+      });
+    }
+
+    async function showDetail(taskId) {
+      const res = await fetch(`/tasks/${taskId}`);
+      const data = await res.json();
+
+      const detail = document.getElementById('detail');
+      detail.style.display = 'block';
+      detail.innerHTML = `
+        <h3>Task ${data.task_id}</h3>
+        <p>Status: <span class="status status-${data.status}">${data.status}</span></p>
+        ${data.error ? `<p style="color:#f87171">Error: ${data.error}</p>` : ''}
+        <pre>${JSON.stringify(data.result, null, 2) || 'No result yet.'}</pre>
+      `;
+    }
+
+    fetchTasks();
+    setInterval(fetchTasks, 3000);
+  </script>
+</body>
+</html>
