@@ -8,16 +8,16 @@ from patchpilot.tools.file_reader import FileReader
 from patchpilot.tools.file_editor import FileEditor
 from patchpilot.testing.test_runner import PytestRunner
 from patchpilot.testing.repair_loop import RepairLoop
+from patchpilot.planning.plan import Plan
+from patchpilot.planning.task_state import TaskState
+from patchpilot.planning.history import ExecutionHistoryView
 
 
 class TaskRecord:
     """
-    In-memory record of one API-submitted task's lifecycle. Separate
-    from TaskState (Milestone 5) because this tracks the API/HTTP-level
-    lifecycle (queued -> running -> completed/failed), while TaskState
-    tracks the agent's internal plan progress. A real system might merge
-    these; keeping them distinct for now keeps the API layer simple and
-    decoupled from planning internals.
+    In-memory record of one API-submitted task's lifecycle, plus the
+    underlying TaskState (plan + execution history) populated while
+    RepairLoop runs.
     """
 
     def __init__(self, task_id: str, description: str):
@@ -26,11 +26,13 @@ class TaskRecord:
         self.status = "queued"  # queued -> running -> completed | failed
         self.result: dict | None = None
         self.error: str | None = None
+        self.task_state: TaskState | None = None
         self.lock = threading.Lock()
 
-    def mark_running(self):
+    def mark_running(self, task_state: TaskState):
         with self.lock:
             self.status = "running"
+            self.task_state = task_state
 
     def mark_completed(self, result: dict):
         with self.lock:
@@ -46,10 +48,22 @@ class TaskRecord:
         with self.lock:
             return {
                 "task_id": self.task_id,
+                "description": self.description,
                 "status": self.status,
                 "result": self.result,
                 "error": self.error,
-                "description": self.description,
+            }
+
+    def trace(self) -> dict | None:
+        """Returns the execution history view's summary, or None if not started yet."""
+        with self.lock:
+            if self.task_state is None:
+                return None
+            view = ExecutionHistoryView(self.task_state)
+            return {
+                "task_state": self.task_state.to_dict(),
+                "history_summary": view.to_dict(),
+                "timeline": view.as_timeline(),
             }
 
 
@@ -95,7 +109,18 @@ class TaskManager:
         model_name: str | None,
         max_attempts: int,
     ):
-        record.mark_running()
+        # A RepairLoop doesn't naturally produce multi-step plans the way
+        # Planner (Milestone 5) does -- it's inherently a single-purpose
+        # loop ("fix the failing tests"). So we synthesize a minimal
+        # one-step Plan here just to give it a TaskState to record into.
+        plan = Plan.from_dict({
+            "goal": record.description,
+            "steps": ["Diagnose and repair failing tests until they pass"],
+        })
+        task_state = TaskState(task_description=record.description, plan=plan)
+        task_state.start()
+
+        record.mark_running(task_state)
 
         try:
             terminal = Terminal(workspace_path)
@@ -113,10 +138,17 @@ class TaskManager:
                 test_target=test_target,
             )
 
-            outcome = repair_loop.run()
+            outcome = repair_loop.run(task_state=task_state)
+
+            if outcome.success:
+                task_state.complete_step(0)
+            else:
+                task_state.fail_step(0, outcome.stop_reason)
+
             record.mark_completed(outcome.to_dict())
 
         except Exception as exc:
+            task_state.fail_step(0, str(exc))
             record.mark_failed(f"{exc}\n{traceback.format_exc()}")
 
     def get(self, task_id: str) -> TaskRecord | None:

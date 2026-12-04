@@ -18,6 +18,8 @@
   #detail { margin-top: 2rem; padding: 1rem; background: #161922; border-radius: 8px; display: none; }
   #detail pre { background: #0b0d12; padding: 1rem; border-radius: 6px; overflow-x: auto; font-size: 0.85rem; }
   .refresh-note { color: #777; font-size: 0.8rem; margin-top: 0.5rem; }
+  #detail ol { padding-left: 1.2rem; }
+  #detail li { margin-bottom: 0.4rem; font-family: monospace; font-size: 0.85rem; color: #ccc; }
 </style>
 </head>
 <body>
@@ -57,21 +59,54 @@
     }
 
     async function showDetail(taskId) {
-      const res = await fetch(`/tasks/${taskId}`);
-      const data = await res.json();
+      const [statusRes, traceRes] = await Promise.all([
+        fetch(`/tasks/${taskId}`),
+        fetch(`/tasks/${taskId}/trace`),
+      ]);
+
+      const data = await statusRes.json();
+      const trace = traceRes.ok ? await traceRes.json() : null;
 
       const detail = document.getElementById('detail');
       detail.style.display = 'block';
+
+      let timelineHtml = '<p style="color:#777">No execution history yet.</p>';
+      if (trace && trace.timeline && trace.timeline.length > 0) {
+        timelineHtml = '<h4>Execution Timeline</h4><ol>' +
+          trace.timeline.map(line => `<li>${escapeHtml(line)}</li>`).join('') +
+          '</ol>';
+      }
+
       detail.innerHTML = `
         <h3>Task ${data.task_id}</h3>
         <p>Status: <span class="status status-${data.status}">${data.status}</span></p>
         ${data.error ? `<p style="color:#f87171">Error: ${data.error}</p>` : ''}
+        ${timelineHtml}
+        <h4>Final Result</h4>
         <pre>${JSON.stringify(data.result, null, 2) || 'No result yet.'}</pre>
       `;
     }
 
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
     fetchTasks();
     setInterval(fetchTasks, 3000);
-  </script>
+
+    // Also refresh the currently-open detail view, if any, so the
+    // timeline updates live while a task is still running.
+    let currentDetailTaskId = null;
+    const originalShowDetail = showDetail;
+    showDetail = function(taskId) {
+      currentDetailTaskId = taskId;
+      return originalShowDetail(taskId);
+    };
+    setInterval(() => {
+      if (currentDetailTaskId) showDetail(currentDetailTaskId);
+    }, 3000);
+</script>
 </body>
 </html>

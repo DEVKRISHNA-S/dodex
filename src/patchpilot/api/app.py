@@ -54,3 +54,18 @@ def get_task_status(task_id: str):
 @app.get("/tasks")
 def list_tasks():
     return [record.snapshot() for record in task_manager.list_all()]
+
+
+@app.get("/tasks/{task_id}/trace")
+def get_task_trace(task_id: str):
+    record = task_manager.get(task_id)
+
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"Task '{task_id}' not found")
+
+    trace = record.trace()
+
+    if trace is None:
+        raise HTTPException(status_code=404, detail=f"Task '{task_id}' has no execution history yet")
+
+    return trace
