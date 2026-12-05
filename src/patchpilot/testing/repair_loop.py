@@ -5,6 +5,7 @@ from patchpilot.testing.error_parser import ErrorParser
 from patchpilot.testing.failure_analysis import FailureAnalyzer, FailureAnalysis
 from patchpilot.planning.task_state import TaskState
 from patchpilot.security.approval import ApprovalDenied
+from patchpilot.security.approval import ApprovalDenied, ApprovalRequest
 
 REPAIR_SYSTEM_PROMPT = """You are a code repair assistant. You will be shown:
 1. The contents of a source file
@@ -24,6 +25,15 @@ Rules:
 - Do not modify unrelated code.
 """
 
+@dataclass
+class RepairDiff:
+    """Before/after content for one file changed during a repair attempt."""
+    file_path: str
+    before: str
+    after: str
+
+    def to_dict(self) -> dict:
+        return {"file_path": self.file_path, "before": self.before, "after": self.after}
 
 @dataclass
 class RepairAttempt:
@@ -33,6 +43,7 @@ class RepairAttempt:
     explanation: str
     test_result: RunResult
     succeeded: bool
+    diff: RepairDiff | None = None   # NEW
 
     def to_dict(self) -> dict:
         return {
@@ -41,6 +52,7 @@ class RepairAttempt:
             "explanation": self.explanation,
             "succeeded": self.succeeded,
             "test_result": self.test_result.to_dict(),
+            "diff": self.diff.to_dict() if self.diff else None,  # NEW
         }
 
 
@@ -150,8 +162,6 @@ class RepairLoop:
         repair_data = self._parse_repair_response(response.get("content"))
 
         if self.approval_gate is not None:
-            from patchpilot.security.approval import ApprovalRequest
-
             request = ApprovalRequest(
                 action_type="file_write",
                 description=f"Apply repair to {repair_data['file_path']}: {repair_data.get('explanation', '')}",
@@ -160,11 +170,13 @@ class RepairLoop:
                     "new_content_preview": repair_data["new_content"][:200],
                 },
             )
-            self.approval_gate.require(request)  # raises ApprovalDenied if rejected
+            self.approval_gate.require(request)
 
         self.file_editor.write_file(
             repair_data["file_path"], repair_data["new_content"], overwrite=True
         )
+
+        repair_data["_before_content"] = file_content  # NEW: stash for diff building
         return repair_data
 
     def run(self, task_state: TaskState | None = None) -> RepairOutcome:
@@ -216,6 +228,7 @@ class RepairLoop:
                 repair_data = self._attempt_repair(primary_analysis)
                 explanation = repair_data.get("explanation", "")
                 target_file = repair_data["file_path"]
+               
             except (RepairLoopError, ApprovalDenied) as exc:
                 if task_state:
                     task_state.record_action(
@@ -238,6 +251,11 @@ class RepairLoop:
                     explanation=explanation,
                     test_result=result,
                     succeeded=False,  # unknown until next loop iteration re-runs tests
+                    diff=RepairDiff(
+            file_path=target_file,
+            before=repair_data.get("_before_content", ""),
+            after=repair_data["new_content"],
+        ),
                 )
             )
 
@@ -257,3 +275,4 @@ class RepairLoop:
             final_result=final_result,
             stop_reason="max_attempts_exhausted",
         )
+        

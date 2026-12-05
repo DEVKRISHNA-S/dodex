@@ -45,20 +45,53 @@
     function renderTable(tasks) {
       const rows = document.getElementById('task-rows');
       rows.innerHTML = '';
-
       tasks.forEach(task => {
         const tr = document.createElement('tr');
         tr.onclick = () => showDetail(task.task_id);
         tr.innerHTML = `
           <td>${task.task_id.slice(0, 8)}...</td>
-          <td>${task.description || '(no description shown in list view)'}</td>
+          <td>${task.description || '(no description)'}</td>
           <td><span class="status status-${task.status}">${task.status}</span></td>
         `;
         rows.appendChild(tr);
       });
     }
 
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    function renderDiffs(result) {
+      if (!result || !result.attempts || result.attempts.length === 0) {
+        return '<p style="color:#777">No repair attempts recorded.</p>';
+      }
+
+      return result.attempts.map(attempt => {
+        if (!attempt.diff) return '';
+        const before = escapeHtml(attempt.diff.before);
+        const after = escapeHtml(attempt.diff.after);
+        return `
+          <div style="margin-bottom:1rem">
+            <p><strong>Attempt ${attempt.attempt_number}</strong> — ${escapeHtml(attempt.explanation || '')}</p>
+            <div style="display:flex; gap:0.5rem">
+              <div style="flex:1">
+                <div style="color:#f87171; font-size:0.8rem; margin-bottom:4px">BEFORE</div>
+                <pre style="background:#2a0f0f">${before}</pre>
+              </div>
+              <div style="flex:1">
+                <div style="color:#4ade80; font-size:0.8rem; margin-bottom:4px">AFTER</div>
+                <pre style="background:#0f2a14">${after}</pre>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
     async function showDetail(taskId) {
+      currentDetailTaskId = taskId;
       const [statusRes, traceRes] = await Promise.all([
         fetch(`/tasks/${taskId}`),
         fetch(`/tasks/${taskId}/trace`),
@@ -77,33 +110,24 @@
           '</ol>';
       }
 
+      const diffHtml = renderDiffs(data.result);
+
       detail.innerHTML = `
         <h3>Task ${data.task_id}</h3>
         <p>Status: <span class="status status-${data.status}">${data.status}</span></p>
         ${data.error ? `<p style="color:#f87171">Error: ${data.error}</p>` : ''}
         ${timelineHtml}
+        <h4>Code Changes</h4>
+        ${diffHtml}
         <h4>Final Result</h4>
         <pre>${JSON.stringify(data.result, null, 2) || 'No result yet.'}</pre>
       `;
     }
 
-    function escapeHtml(str) {
-      const div = document.createElement('div');
-      div.textContent = str;
-      return div.innerHTML;
-    }
+    let currentDetailTaskId = null;
 
     fetchTasks();
     setInterval(fetchTasks, 3000);
-
-    // Also refresh the currently-open detail view, if any, so the
-    // timeline updates live while a task is still running.
-    let currentDetailTaskId = null;
-    const originalShowDetail = showDetail;
-    showDetail = function(taskId) {
-      currentDetailTaskId = taskId;
-      return originalShowDetail(taskId);
-    };
     setInterval(() => {
       if (currentDetailTaskId) showDetail(currentDetailTaskId);
     }, 3000);
