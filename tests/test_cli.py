@@ -63,8 +63,8 @@ def test_run_fix_reports_setup_error_cleanly(tmp_path, monkeypatch, capsys):
 def test_run_fix_success_path_prints_summary(tmp_path, capsys):
     (tmp_path / "tests").mkdir()
 
-    with patch("patchpilot.cli.LLMClient") as MockLLMClient, \
-         patch("patchpilot.cli.RepairLoop") as MockRepairLoop:
+    with patch("patchpilot.cli.commands.LLMClient") as MockLLMClient, \
+     patch("patchpilot.cli.commands.RepairLoop") as MockRepairLoop:
 
         mock_outcome = MagicMock()
         mock_outcome.success = True
