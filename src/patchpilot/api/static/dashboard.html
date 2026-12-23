@@ -1,136 +1,196 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<title>PatchPilot Dashboard</title>
-<style>
-  body { font-family: -apple-system, Segoe UI, sans-serif; margin: 2rem; background: #0f1117; color: #e6e6e6; }
-  h1 { font-size: 1.4rem; }
-  table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
-  th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid #333; }
-  th { color: #999; font-weight: 500; font-size: 0.85rem; text-transform: uppercase; }
-  tr:hover { background: #1a1d26; cursor: pointer; }
-  .status { padding: 2px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: 600; }
-  .status-queued { background: #3a3a3a; color: #ccc; }
-  .status-running { background: #3a3400; color: #ffd84d; }
-  .status-completed { background: #0f3d1f; color: #4ade80; }
-  .status-failed { background: #3d0f0f; color: #f87171; }
-  #detail { margin-top: 2rem; padding: 1rem; background: #161922; border-radius: 8px; display: none; }
-  #detail pre { background: #0b0d12; padding: 1rem; border-radius: 6px; overflow-x: auto; font-size: 0.85rem; }
-  .refresh-note { color: #777; font-size: 0.8rem; margin-top: 0.5rem; }
-  #detail ol { padding-left: 1.2rem; }
-  #detail li { margin-bottom: 0.4rem; font-family: monospace; font-size: 0.85rem; color: #ccc; }
-</style>
-</head>
+  <!DOCTYPE html>
+  <html lang="en">
+  <head>
+  <meta charset="UTF-8">
+  <title>PatchPilot Dashboard</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  </head>
 <body>
-  <h1>🤖 PatchPilot Dashboard</h1>
-  <p class="refresh-note">Auto-refreshing every 3 seconds. Click a task to see details.</p>
+<header><h1>PatchPilot</h1><p class="refresh-note">Your coding agent. Click a task to see details.</p></header>
+<section class="stats">
+  <div><b id="total">0</b>Tasks run</div>
+  <div><b id="active">0</b>In progress</div>
+  <div><b id="rate">–</b>Fix success rate</div>
+</section>
+<main>
+  <form id="taskForm" class="card">
+    <h2>Submit a task</h2>
+    <label>What needs fixing<textarea id="desc" rows="3" placeholder="Fix the failing tests" required></textarea></label>
+    <label>Workspace path<input id="path" placeholder="C:\path\to\project" required></label>
+    <label>Test target<input id="target" value="tests"></label>
+    <label>Provider
+  <select id="provider">
+    <option value="groq">Groq</option>
+    <option value="ollama">Ollama</option>
+    <option value="openai">OpenAI</option>
+  < /select>
+    </label>
+  <label>Model (optional)<input id="model" placeholder="qwen/qwen3.8-27b"></label>
+    <label>Max attempts<input id="attempts" type="number" min="1" max="10" value="3"></label>
+    <button>Run task</button>
+    <p id="message"></p>
+  </form>
+  <section class="card">
+    <h2>Tasks</h2>
+    <table><thead><tr><th>ID</th><th>Description</th><th>Status</th></tr></thead><tbody id="task-rows"></tbody></table>
+  </section>
+</main>
+<div id="detail" class="card"></div>
+<script>
+  const el = id => document.getElementById(id);
+  el('taskForm').onsubmit = async e => {
+    e.preventDefault();
+    const res = await fetch('/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ description: el('desc').value, workspace_path: el('path').value,
+        test_target: el('target').value || null, provider: el('provider').value,
+        model_name: el('model').value || null, max_attempts: Number(el('attempts').value) }) });
+    el('message').textContent = res.ok ? 'Task started.' : 'Failed: ' + await res.text();
+    el('message').textContent = res.ok ? 'Task started.' : 'Failed: ' + await res.text();
+  };
+  async function updateStats() {
+    const tasks = await (await fetch('/tasks')).json();
+    const n = s => tasks.filter(t => t.status === s).length;
+    const finished = n('completed') + n('failed');
+    el('total').textContent = tasks.length;
+    el('active').textContent = n('queued') + n('running');
+    el('rate').textContent = finished ? Math.round(100 * n('completed') / finished) + '%' : '–';
+  }
+  updateStats();
+  setInterval(updateStats, 3000);
+</script>
+  const form = document.getElementById('taskForm');
+  const field = id => document.getElementById(id);
+  try { field('path').value = localStorage.getItem('path') || ''; } catch {}
 
-  <table>
-    <thead>
-      <tr><th>Task ID</th><th>Description</th><th>Status</th></tr>
-    </thead>
-    <tbody id="task-rows"></tbody>
-  </table>
-
-  <div id="detail"></div>
-
-  <script>
-    async function fetchTasks() {
-      const res = await fetch('/tasks');
-      const tasks = await res.json();
-      renderTable(tasks);
-    }
-
-    function renderTable(tasks) {
-      const rows = document.getElementById('task-rows');
-      rows.innerHTML = '';
-      tasks.forEach(task => {
-        const tr = document.createElement('tr');
-        tr.onclick = () => showDetail(task.task_id);
-        tr.innerHTML = `
-          <td>${task.task_id.slice(0, 8)}...</td>
-          <td>${task.description || '(no description)'}</td>
-          <td><span class="status status-${task.status}">${task.status}</span></td>
-        `;
-        rows.appendChild(tr);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    field('run').disabled = true;
+    field('message').textContent = 'Starting your task...';
+    try {
+      const res = await fetch('/tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          description: field('desc').value.trim(),
+          workspace_path: field('path').value.trim(),
+          test_target: field('target').value.trim()
+        })
       });
+      if (!res.ok) throw new Error(await res.text());
+      try { localStorage.setItem('path', field('path').value.trim()); } catch {}
+      field('desc').value = '';
+      field('message').textContent = 'Task started. Click it in the list to see details.';
+    } catch (error) {
+      field('message').textContent = 'Could not start the task: ' + error.message;
     }
+    field('run').disabled = false;
+  };
+</script>
+    <table>
+      <thead>
+        <tr><th>Task ID</th><th>Description</th><th>Status</th></tr>
+      </thead>
+      <tbody id="task-rows"></tbody>
+    </table>
 
-    function escapeHtml(str) {
-      const div = document.createElement('div');
-      div.textContent = str;
-      return div.innerHTML;
-    }
+    <div id="detail"></div>
 
-    function renderDiffs(result) {
-      if (!result || !result.attempts || result.attempts.length === 0) {
-        return '<p style="color:#777">No repair attempts recorded.</p>';
+    <script>
+      async function fetchTasks() {
+        const res = await fetch('/tasks');
+        const tasks = await res.json();
+        renderTable(tasks);
       }
 
-      return result.attempts.map(attempt => {
-        if (!attempt.diff) return '';
-        const before = escapeHtml(attempt.diff.before);
-        const after = escapeHtml(attempt.diff.after);
-        return `
-          <div style="margin-bottom:1rem">
-            <p><strong>Attempt ${attempt.attempt_number}</strong> — ${escapeHtml(attempt.explanation || '')}</p>
-            <div style="display:flex; gap:0.5rem">
-              <div style="flex:1">
-                <div style="color:#f87171; font-size:0.8rem; margin-bottom:4px">BEFORE</div>
-                <pre style="background:#2a0f0f">${before}</pre>
-              </div>
-              <div style="flex:1">
-                <div style="color:#4ade80; font-size:0.8rem; margin-bottom:4px">AFTER</div>
-                <pre style="background:#0f2a14">${after}</pre>
+      function renderTable(tasks) {
+        const rows = document.getElementById('task-rows');
+        rows.innerHTML = '';
+        tasks.forEach(task => {
+          const tr = document.createElement('tr');
+          tr.onclick = () => showDetail(task.task_id);
+          tr.innerHTML = `
+            <td>${task.task_id.slice(0, 8)}...</td>
+            <td>${escapeHtml(task.description || '(no description)')}</td>
+            <td><span class="status status-${task.status}">${task.status}</span></td>
+          `;
+          rows.appendChild(tr);
+        });
+      }
+
+      function escapeHtml(str) {
+        const div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+      }
+
+      function renderDiffs(result) {
+        if (!result || !result.attempts || result.attempts.length === 0) {
+          return '<p style="color:#777">No repair attempts recorded.</p>';
+        }
+
+        return result.attempts.map(attempt => {
+          if (!attempt.diff) return '';
+          const before = escapeHtml(attempt.diff.before);
+          const after = escapeHtml(attempt.diff.after);
+          return `
+            <div style="margin-bottom:1rem">
+              <p><strong>Attempt ${attempt.attempt_number}</strong> — ${escapeHtml(attempt.explanation || '')}</p>
+              <div style="display:flex; gap:0.5rem">
+                <div style="flex:1">
+                  <div style="color:#f87171; font-size:0.8rem; margin-bottom:4px">BEFORE</div>
+                  <pre style="background:#2a0f0f">${before}</pre>
+                </div>
+                <div style="flex:1">
+                  <div style="color:#4ade80; font-size:0.8rem; margin-bottom:4px">AFTER</div>
+                  <pre style="background:#0f2a14">${after}</pre>
+                </div>
               </div>
             </div>
-          </div>
-        `;
-      }).join('');
-    }
-
-    async function showDetail(taskId) {
-      currentDetailTaskId = taskId;
-      const [statusRes, traceRes] = await Promise.all([
-        fetch(`/tasks/${taskId}`),
-        fetch(`/tasks/${taskId}/trace`),
-      ]);
-
-      const data = await statusRes.json();
-      const trace = traceRes.ok ? await traceRes.json() : null;
-
-      const detail = document.getElementById('detail');
-      detail.style.display = 'block';
-
-      let timelineHtml = '<p style="color:#777">No execution history yet.</p>';
-      if (trace && trace.timeline && trace.timeline.length > 0) {
-        timelineHtml = '<h4>Execution Timeline</h4><ol>' +
-          trace.timeline.map(line => `<li>${escapeHtml(line)}</li>`).join('') +
-          '</ol>';
+          `;
+        }).join('');
       }
 
-      const diffHtml = renderDiffs(data.result);
+      async function showDetail(taskId) {
+        currentDetailTaskId = taskId;
+        const [statusRes, traceRes] = await Promise.all([
+          fetch(`/tasks/${taskId}`),
+          fetch(`/tasks/${taskId}/trace`),
+        ]);
 
-      detail.innerHTML = `
-        <h3>Task ${data.task_id}</h3>
-        <p>Status: <span class="status status-${data.status}">${data.status}</span></p>
-        ${data.error ? `<p style="color:#f87171">Error: ${data.error}</p>` : ''}
-        ${timelineHtml}
-        <h4>Code Changes</h4>
-        ${diffHtml}
-        <h4>Final Result</h4>
-        <pre>${JSON.stringify(data.result, null, 2) || 'No result yet.'}</pre>
-      `;
-    }
+        const data = await statusRes.json();
+        const trace = traceRes.ok ? await traceRes.json() : null;
 
-    let currentDetailTaskId = null;
+        const detail = document.getElementById('detail');
+        detail.style.display = 'block';
 
-    fetchTasks();
-    setInterval(fetchTasks, 3000);
-    setInterval(() => {
-      if (currentDetailTaskId) showDetail(currentDetailTaskId);
-    }, 3000);
-</script>
-</body>
-</html>
+        let timelineHtml = '<p style="color:#777">No execution history yet.</p>';
+        if (trace && trace.timeline && trace.timeline.length > 0) {
+          timelineHtml = '<h4>Execution Timeline</h4><ol>' +
+            trace.timeline.map(line => `<li>${escapeHtml(line)}</li>`).join('') +
+            '</ol>';
+        }
+
+        const diffHtml = renderDiffs(data.result);
+
+        detail.innerHTML = `
+          <h3>Task ${data.task_id}</h3>
+          <p>Status: <span class="status status-${data.status}">${data.status}</span></p>
+          ${data.error ? `<p style="color:#f87171">Error: ${data.error}</p>` : ''}
+          ${timelineHtml}
+          <h4>Code Changes</h4>
+          ${diffHtml}
+          <h4>Final Result</h4>
+          <pre>${JSON.stringify(data.result, null, 2) || 'No result yet.'}</pre>
+        `;
+      }
+
+      let currentDetailTaskId = null;
+
+      fetchTasks();
+      setInterval(fetchTasks, 3000);
+      setInterval(() => {
+        if (currentDetailTaskId) showDetail(currentDetailTaskId);
+      }, 3000);
+  </script>
+  </body>
+  </html>

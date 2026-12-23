@@ -30,6 +30,7 @@ def submit_task(request: TaskSubmitRequest):
         test_target=request.test_target,
         model_name=request.model_name,
         max_attempts=request.max_attempts,
+        provider=request.provider,
     )
     return TaskSubmitResponse(task_id=task_id, status="queued")
 
