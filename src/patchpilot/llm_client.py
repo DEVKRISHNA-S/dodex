@@ -96,6 +96,11 @@ class LLMClient:
         Used by AgentLoop/RepairLoop. Returns a plain dict:
         {"role": "assistant", "content": ..., "tool_calls": [...] or None}
         """
+        messages = [
+            {k: v for k, v in m.items() if not (k == "tool_calls" and not v)}
+            for m in messages
+        ]
+
         kwargs = {
             "model": self.model,
             "messages": messages,

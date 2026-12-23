@@ -85,6 +85,7 @@ class TaskManager:
         test_target: str | None = None,
         model_name: str | None = None,
         max_attempts: int = 3,
+        provider: str = "groq",
     ) -> str:
         task_id = str(uuid4())
         record = TaskRecord(task_id=task_id, description=description)
@@ -94,7 +95,7 @@ class TaskManager:
 
         thread = threading.Thread(
             target=self._run_task,
-            args=(record, workspace_path, test_target, model_name, max_attempts),
+            args=(record, workspace_path, test_target, model_name, max_attempts, provider),
             daemon=True,
         )
         thread.start()
@@ -108,6 +109,7 @@ class TaskManager:
         test_target: str | None,
         model_name: str | None,
         max_attempts: int,
+        provider: str,
     ):
         # A RepairLoop doesn't naturally produce multi-step plans the way
         # Planner (Milestone 5) does -- it's inherently a single-purpose
@@ -127,7 +129,7 @@ class TaskManager:
             file_reader = FileReader(workspace_path)
             file_editor = FileEditor(workspace_path)
             test_runner = PytestRunner(terminal)
-            llm_client = LLMClient(model=model_name)
+            llm_client = LLMClient(provider=provider, model=model_name)
 
             repair_loop = RepairLoop(
                 llm_client=llm_client,

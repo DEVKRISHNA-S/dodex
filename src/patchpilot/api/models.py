@@ -8,6 +8,7 @@ class TaskSubmitRequest(BaseModel):
     test_target: str | None = Field(default=None, description="Specific test file/node id to run, or None for all tests")
     model_name: str | None = Field(default=None, description="Override which LLM model to use, or None for default")
     max_attempts: int = Field(default=3, ge=1, le=10)
+    provider: str = Field(default="groq", description="groq, ollama or openai")
 
 
 class TaskSubmitResponse(BaseModel):
